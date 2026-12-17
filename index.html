@@ -19,27 +19,48 @@
 </style>
 <script>
   (function () {
-    var CHANNEL = "https://t.me/GlobalMarketAnalysist";
+    var USERNAME = "GlobalMarketAnalysist";
+    var CHANNEL = "https://t.me/" + USERNAME;
     var tg = window.Telegram && window.Telegram.WebApp;
+    var inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
 
-    if (tg && tg.initData) {
+    if (inTelegram) {
       try { tg.ready(); } catch (e) {}
       try { tg.setBackgroundColor("#070b14"); tg.setHeaderColor("#070b14"); } catch (e) {}
-      tg.openTelegramLink(CHANNEL);
-      setTimeout(function () { try { tg.close(); } catch (e) {} }, 300);
+
+      if (typeof tg.openTelegramLink === "function") {
+        tg.openTelegramLink(CHANNEL);
+      } else {
+        window.location.href = "tg://resolve?domain=" + USERNAME;
+      }
+      setTimeout(function () { try { tg.close(); } catch (e) {} }, 1200);
     } else {
-      window.location.replace(CHANNEL);
+      // Not inside Telegram: try the app link first, then the web link
+      window.location.href = "tg://resolve?domain=" + USERNAME;
+      setTimeout(function () { window.location.replace(CHANNEL); }, 700);
     }
 
-    // Only if the app is still open after 3 seconds, show a backup button
+    // Backup button if the app is still open after 2.5 seconds
     setTimeout(function () {
       var f = document.getElementById("fallback");
       if (f) f.style.display = "flex";
-    }, 3000);
+    }, 2500);
+
+    document.addEventListener("DOMContentLoaded", function () {
+      var a = document.getElementById("open");
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (inTelegram && typeof tg.openTelegramLink === "function") {
+          tg.openTelegramLink(CHANNEL);
+        } else {
+          window.location.href = CHANNEL;
+        }
+      });
+    });
   })();
 </script>
 </head>
 <body>
-  <div id="fallback"><a href="https://t.me/GlobalMarketAnalysist">Open Channel</a></div>
+  <div id="fallback"><a id="open" href="https://t.me/GlobalMarketAnalysist">Open Channel</a></div>
 </body>
 </html>
