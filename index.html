@@ -6,51 +6,117 @@
 <title>Global Market Analyst</title>
 <style>
   html, body { margin: 0; height: 100%; background: #070b14; }
+  #tap { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: block; background: transparent; }
 </style>
 </head>
 <body>
+<a id="tap" href="https://t.me/GlobalMarketAnalysist" aria-label="Open channel"></a>
 <script>
 (function () {
   var USERNAME = "GlobalMarketAnalysist";
   var CHANNEL = "https://t.me/" + USERNAME;
+  var opened = false, readySent = false, tries = 0;
 
-  var hasBridge = !!(window.TelegramWebviewProxy &&
-                     typeof window.TelegramWebviewProxy.postEvent === "function");
   var inFrame = false;
   try { inFrame = window.parent !== window; } catch (e) { inFrame = true; }
+  var launched = /tgWebApp(Data|Version|Platform)/.test(location.hash + location.search);
 
-  // Send an event to the Telegram app (mobile bridge or desktop/web frame)
-  function send(eventType, data) {
+  var pm = /tgWebAppPlatform=([a-z_]+)/i.exec(location.hash + "&" + location.search);
+  var platform = pm ? pm[1].toLowerCase() : "";
+  var mobile = platform === "android" || platform === "ios" ||
+               /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+  // Send an event to the Telegram app, whichever bridge this client provides
+  function post(type, data) {
     var json = JSON.stringify(data || {});
     try {
-      if (hasBridge) {
-        window.TelegramWebviewProxy.postEvent(eventType, json);
+      if (window.TelegramWebviewProxy && typeof window.TelegramWebviewProxy.postEvent === "function") {
+        window.TelegramWebviewProxy.postEvent(type, json);
         return true;
       }
+    } catch (e) {}
+    try {
+      if (window.external && typeof window.external.notify === "function") {
+        window.external.notify(JSON.stringify({ eventType: type, eventData: data || {} }));
+        return true;
+      }
+    } catch (e) {}
+    try {
       if (inFrame) {
-        window.parent.postMessage(
-          JSON.stringify({ eventType: eventType, eventData: data || {} }), "*");
+        window.parent.postMessage(JSON.stringify({ eventType: type, eventData: data || {} }), "*");
         return true;
       }
     } catch (e) {}
     return false;
   }
 
-  function openChannel() {
-    return send("web_app_open_tg_link", { path_full: "/" + USERNAME });
+  function closeApp() {
+    var tg = window.Telegram && window.Telegram.WebApp;
+    try {
+      if (tg && typeof tg.close === "function") tg.close(); else post("web_app_close");
+    } catch (e) { post("web_app_close"); }
   }
 
-  if (hasBridge || inFrame) {
-    // Inside Telegram
-    send("web_app_ready");
-    send("web_app_expand");
-    openChannel();
-    setTimeout(openChannel, 800);                           // silent retry
-    setTimeout(function () { send("web_app_close"); }, 1800);
+  function bridgeOpen() {
+    if (!readySent) readySent = post("web_app_ready");
+    var ok = false;
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && typeof tg.openTelegramLink === "function" &&
+        (launched || inFrame || (tg.platform && tg.platform !== "unknown"))) {
+      try { tg.openTelegramLink(CHANNEL); ok = true; } catch (e) {}
+    }
+    if (!ok) ok = post("web_app_open_tg_link", { path_full: "/" + USERNAME });
+    return ok;
+  }
+
+  // Tapping anywhere opens the channel (invisible layer, backup only)
+  document.getElementById("tap").addEventListener("click", function (e) {
+    e.preventDefault();
+    if (!bridgeOpen()) window.location.href = CHANNEL;
+  });
+
+  if (mobile && (launched || inFrame || window.TelegramWebviewProxy)) {
+    // ---------- Phone apps ----------
+    post("web_app_ready");
+    post("web_app_expand");
+    [0, 500, 1200, 2000].forEach(function (t) { setTimeout(bridgeOpen, t); });
+    // Telegram's mobile apps intercept t.me links navigated inside the page
+    setTimeout(function () { window.location.href = CHANNEL; }, 1400);
+    // No auto-close on phones
   } else {
-    // Normal browser: try the Telegram app link, then the web link
-    window.location.href = "tg://resolve?domain=" + USERNAME;
-    setTimeout(function () { window.location.replace(CHANNEL); }, 700);
+    // ---------- Desktop app, Telegram Web, normal browser ----------
+    function tryOpen() {
+      if (opened) return true;
+      if (bridgeOpen()) {
+        opened = true;
+        setTimeout(closeApp, 1500);
+        return true;
+      }
+      return false;
+    }
+
+    function fallback() {
+      if (opened) return;
+      window.location.href = "tg://resolve?domain=" + USERNAME;
+      setTimeout(function () { if (!opened) window.location.replace(CHANNEL); }, 700);
+    }
+
+    tryOpen();
+    var timer = setInterval(function () {
+      tries++;
+      if (tryOpen()) { clearInterval(timer); return; }
+      if (tries > 12) { clearInterval(timer); fallback(); }
+    }, 250);
+
+    var s = document.createElement("script");
+    s.src = "https://telegram.org/js/telegram-web-app.js";
+    s.async = true;
+    s.onload = function () {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      try { if (tg) { tg.ready(); tg.expand(); } } catch (e) {}
+      tryOpen();
+    };
+    document.head.appendChild(s);
   }
 })();
 </script>
